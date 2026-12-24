@@ -32,13 +32,14 @@ It must have one row per row (observation) of the LHS.}
 \item{nperm}{The number of permutations.}
 
 \item{p.adjust.m}{The p-value correction method, one of the methods supported by p.adjust(),
-default is 'bonferroni'. The p-value in the first row of the table of each pair (see Details) is
-adjusted for the number of pairwise comparisons and added as column \code{Pr(adj)}; the
+default is 'bonferroni'. The p-value of the grouping variable in the table of each pair (see Details)
+is adjusted for the number of pairwise comparisons and added as column \code{Pr(adj)}; the
 significance codes then refer to the adjusted p-values. The unadjusted p-values stay in column
 \code{Pr(>F)}. With 'none' no column is added.}
 
 \item{...}{Any other parameter passed to adonis2, for example \code{by} (see Details) or
-\code{na.action}.}
+\code{na.action}, or to vegdist(), for example \code{binary}. Names that neither function knows
+give an error.}
 }
 \value{
 List of class "pwadstrata". The first element is the parent call; the remaining elements are the
@@ -55,10 +56,12 @@ model for each pair. To test each term of a model with several terms
 (e.g. \code{Y ~ NO3/field}) separately, as adonis2() did before vegan 2.6-8, pass
 \code{by = "terms"} (or \code{by = "margin"}), which is forwarded to adonis2().
 
-The adjusted p-value refers to the first row of each table. This is the test of the grouping
-variable when it is the only term of the model, or with \code{by = "terms"}, where the grouping
-variable is the first term. With several terms and \code{by = NULL} the first row is the
-omnibus test of the whole model for the pair.
+The adjusted p-value is given in the row that tests the grouping variable. With several terms and
+\code{by = NULL} there is only the omnibus test of the whole model, which is adjusted instead; the
+heading of the table then says that the whole model was tested. If the table has no separate test of
+the grouping variable, \code{Pr(adj)} is \code{NA} and a warning is given. This happens with
+\code{by = "margin"} when the grouping variable is part of an interaction (e.g. \code{Y ~ NO3*field}),
+because only the interaction is tested then.
 
 Observations with missing values in the variables on the RHS are dropped before the pairs are
 formed when \code{na.action} (passed to adonis2) allows it, for example \code{na.action = na.omit};

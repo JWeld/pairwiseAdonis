@@ -1,3 +1,24 @@
+# pairwiseAdonis (development version)
+
+## Bug fixes
+
+* Both functions: unknown arguments give an error again. Since 0.5.0
+  `pairwise.adonis()` passed them to the distance function, which ignored
+  them, so that for example `p.adjust.method = "holm"` returned Bonferroni
+  p-values and `nperm = 9999` ran 999 permutations without a message.
+  `pairwise.adonis2()` ignored them in the same way.
+* `pairwise.adonis2()`: with several terms and `by = NULL` (the default of
+  `adonis2()` since vegan 2.6-8) the heading of each table now says that the
+  whole model was tested. It was presented as the pairwise comparison of the
+  grouping variable.
+* `pairwise.adonis2()`: the adjusted p-value is now given in the row that
+  tests the grouping variable, which is not always the first row. If there is
+  no such row, as with `by = "margin"` and an interaction with the grouping
+  variable, `Pr(adj)` is `NA` and a warning is given. Before, the p-value of
+  the interaction or of another variable was adjusted.
+* `pairwise.adonis()`: `reduce` finds levels whose names start or end with a
+  space again. Spaces around the pipes are still ignored otherwise.
+
 # pairwiseAdonis 0.5.0
 
 Further fixes after a review of 0.4.2. Tested against vegan 2.6-4, and against

@@ -20,9 +20,9 @@
 #' default is 'bonferroni'.
 #'
 #'@param reduce String. Restrict comparison to pairs including these factor levels. If more than one level,
-#' separate by pipes like  reduce = 'setosa|versicolor'. Levels are matched exactly (spaces around the
-#' pipes are ignored). Only the retained comparisons are computed, and the p-value adjustment is
-#' applied to these comparisons only.
+#' separate by pipes like  reduce = 'setosa|versicolor'. Levels are matched exactly; spaces around the
+#' pipes are ignored, unless they belong to the name of a level. Only the retained comparisons are
+#' computed, and the p-value adjustment is applied to these comparisons only.
 #'
 #'@param perm The number of permutations, or a permutation design from permute::how().
 #' Blocks defined in the design (setBlocks) are reduced to the observations of each pair.
@@ -33,7 +33,7 @@
 #'@param ... Further named arguments. \code{sqrt.dist}, \code{add} and \code{parallel} are passed
 #' to adonis2(), all others to the distance function (vegdist() or daisy()), for example
 #' \code{binary = TRUE} for presence/absence indices with vegdist(). Arguments for the distance
-#' function are ignored if x is a distance matrix.
+#' function are ignored if x is a distance matrix. Names that neither function knows give an error.
 #'
 #'@return Table (data frame of class "pwadonis") with the pairwise factors, Df, SumsOfSqs, F-values, R^2,
 #' p.value, adjusted p.value and significance codes
@@ -94,14 +94,20 @@ pairwise.adonis <- function(x,factors, sim.function = 'vegdist', sim.method = 'b
     stop("arguments in '...' must be named")
   if (any(c('permutations', 'strata') %in% names(dots)))
     stop("use argument 'perm' for the number of permutations or a permutation design")
-  ad.args <- dots[names(dots) %in% c('sqrt.dist', 'add', 'parallel')]
-  dist.args <- dots[!names(dots) %in% names(ad.args)]
 
   ## a symmetric square matrix is a distance matrix (same rule as adonis2)
   if (!inherits(x, 'dist') && (is.matrix(x) || is.data.frame(x)) &&
       nrow(x) == ncol(x) && is.numeric(as.matrix(x)) &&
       isSymmetric(unname(as.matrix(x))))
     x <- as.dist(x)
+
+  ad.names <- c('sqrt.dist', 'add', 'parallel')
+  dist.names <- if (inherits(x, 'dist')) union(dist_args('vegdist'), dist_args('daisy'))
+                else dist_args(sim.function)
+  names(dots) <- match_dots(names(dots), c(ad.names, dist.names),
+                            "'perm' (number of permutations), 'p.adjust.m' (p-value correction) or 'sim.method' (dissimilarity index)")
+  ad.args <- dots[names(dots) %in% ad.names]
+  dist.args <- dots[!names(dots) %in% ad.names]
 
   if (!inherits(x, 'dist') && sim.function == 'daisy' &&
       !sim.method %in% c('euclidean', 'manhattan', 'gower'))
@@ -140,7 +146,9 @@ pairwise.adonis <- function(x,factors, sim.function = 'vegdist', sim.method = 'b
 
   ## restrict to pairs including the requested levels
   if (!is.null(reduce)) {
-    keep.lev <- trimws(unlist(strsplit(reduce, '|', fixed = TRUE)))
+    keep.lev <- unlist(strsplit(reduce, '|', fixed = TRUE))
+    ## spaces around the pipes are dropped only if they are not part of a level
+    keep.lev <- ifelse(keep.lev %in% lev, keep.lev, trimws(keep.lev))
     unknown <- setdiff(keep.lev, lev)
     if (length(unknown))
       warning("level(s) in 'reduce' not found in 'factors': ",
@@ -189,6 +197,33 @@ pairwise.adonis <- function(x,factors, sim.function = 'vegdist', sim.method = 'b
                           stringsAsFactors = FALSE)
   class(pairw.res) <- c("pwadonis", "data.frame")
   return(pairw.res)
+}
+
+## arguments of the distance function that can be given in '...'. vegdist()
+## silently ignores arguments it does not know, so those it passes on to
+## decostand() (for 'gower', 'aitchison' and 'robust.aitchison') are listed here
+dist_args <- function(sim.function) {
+  if (sim.function == 'daisy')
+    return(setdiff(names(formals(daisy)), c('x', 'metric')))
+  c(setdiff(names(formals(vegdist)), c('x', 'method', '...')),
+    'range.global', 'pseudocount', 'ropt', 'niter', 'tol', 'verbose', 'impute')
+}
+
+## check the names of the arguments given in '...': abbreviated names are
+## completed, as R does, and unknown names give an error, because adonis2() and
+## vegdist() would ignore them without a message. Unnamed arguments stay as is.
+match_dots <- function(argnames, known, instead) {
+  if (is.null(argnames))
+    return(NULL)
+  full <- known[pmatch(argnames, known, duplicates.ok = TRUE)]
+  unnamed <- argnames == ''
+  unknown <- argnames[is.na(full) & !unnamed]
+  if (length(unknown))
+    stop("unknown argument(s) in '...': ", paste0("'", unknown, "'", collapse = ', '),
+         ". Accepted are ", paste(known, collapse = ', '),
+         ". Did you mean ", instead, "?", call. = FALSE)
+  full[unnamed] <- ''
+  full
 }
 
 ## standard significance codes: 0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1

@@ -97,10 +97,83 @@ test_that("p-values of the first row are adjusted across the pairs", {
   expect_equal(sapply(res2[-1], function(a) a[1, "Pr(adj)"]), p.adjust(p, "holm"))
   res3 <- pairwise.adonis2(Y ~ NO3, data = dat, nperm = 9, p.adjust.m = "none")
   expect_false("Pr(adj)" %in% names(res3[[2]]))
-  # with by = "terms" the first row is the grouping variable
+  # with by = "terms" the row of the grouping variable is adjusted
   res4 <- pairwise.adonis2(Y ~ NO3/field, data = dat, nperm = 9, by = "terms")
   expect_equal(rownames(res4[[2]])[!is.na(res4[[2]][["Pr(adj)"]])], "NO3")
   expect_output(print(res4[[2]]), "Pr(adj)", fixed = TRUE)
+})
+
+test_that("a test of the whole model is not presented as a test of the grouping variable", {
+  # by = NULL is the default from vegan 2.6-8
+  res <- pairwise.adonis2(Y ~ NO3 + field, data = dat, nperm = 9, by = NULL)
+  h <- attr(res[["0_vs_10"]], "heading")
+  expect_match(h, "Test of the whole model Y ~ NO3 + field for the pair 0 vs 10 of NO3", fixed = TRUE, all = FALSE)
+  expect_match(h, 'use by = "terms" to test NO3 separately', fixed = TRUE, all = FALSE)
+  expect_false(any(grepl("Pairwise comparison 0 vs 10", h)))
+  expect_match(h, "p-value of row 'Model' adjusted for 3", fixed = TRUE, all = FALSE)
+  # with one term, the whole model is the test of the grouping variable
+  h <- attr(pairwise.adonis2(Y ~ NO3, data = dat, nperm = 9, by = NULL)[["0_vs_10"]], "heading")
+  expect_match(h, "Pairwise comparison 0 vs 10 of NO3 in Y ~ NO3", fixed = TRUE, all = FALSE)
+  # tests of single terms keep the pairwise heading
+  h <- attr(pairwise.adonis2(Y ~ NO3 + field, data = dat, nperm = 9, by = "terms")[["0_vs_10"]], "heading")
+  expect_match(h, "Pairwise comparison 0 vs 10 of NO3 in Y ~ NO3 + field", fixed = TRUE, all = FALSE)
+  # a grouping variable that is called 'Model'
+  datM <- data.frame(Model = dat$NO3, field = dat$field)
+  h <- attr(pairwise.adonis2(Y ~ Model + field, data = datM, nperm = 9, by = "terms")[[2]], "heading")
+  expect_match(h, "Pairwise comparison 0 vs 10 of Model", fixed = TRUE, all = FALSE)
+  h <- attr(pairwise.adonis2(Y ~ Model + field, data = datM, nperm = 9, by = NULL)[[2]], "heading")
+  expect_match(h, "Test of the whole model", fixed = TRUE, all = FALSE)
+})
+
+test_that("only the test of the grouping variable gets an adjusted p-value", {
+  adj_rows <- function(a) rownames(a)[!is.na(a[["Pr(adj)"]])]
+  # the main effect of 'field' comes before that of the first variable, NO3
+  res <- pairwise.adonis2(Y ~ NO3:field + field + NO3, data = dat, nperm = 9, by = "terms")
+  expect_named(res, c("parent_call", "0_vs_10", "0_vs_30", "10_vs_30"))
+  expect_equal(rownames(res[[2]])[1], "field")
+  expect_equal(unique(lapply(res[-1], adj_rows)), list("NO3"))
+  p <- sapply(res[-1], function(a) a["NO3", "Pr(>F)"])
+  expect_equal(sapply(res[-1], function(a) a["NO3", "Pr(adj)"]), p.adjust(p, "bonferroni"))
+  # marginal tests: the grouping variable has its own row without an interaction ...
+  res <- pairwise.adonis2(Y ~ NO3 + field, data = dat, nperm = 9, by = "margin")
+  expect_equal(adj_rows(res[[2]]), "NO3")
+  # ... but not with an interaction
+  expect_warning(res <- pairwise.adonis2(Y ~ NO3 * field, data = dat, nperm = 9, by = "margin"),
+                 "no separate test of the grouping variable 'NO3' in 3 of the 3 tables.*terms")
+  expect_equal(rownames(res[[2]])[1], "NO3:field")
+  expect_equal(adj_rows(res[[2]]), character(0))
+  expect_match(attr(res[[2]], "heading"), "no separate test of NO3", all = FALSE)
+  expect_output(print(res), "Pr(adj)", fixed = TRUE)
+  expect_no_warning(pairwise.adonis2(Y ~ NO3 * field, data = dat, nperm = 9, by = "margin",
+                                     p.adjust.m = "none"))
+  # the first variable is only part of an interaction
+  expect_warning(res <- pairwise.adonis2(Y ~ NO3:field + field, data = dat, nperm = 9, by = "terms"),
+                 "no separate test")
+  expect_equal(adj_rows(res[[2]]), character(0))
+  # contrasts: one row per degree of freedom, two groups have one contrast
+  res <- pairwise.adonis2(Y ~ NO3 + field, data = dat, nperm = 9, by = "onedf")
+  expect_match(adj_rows(res[["10_vs_30"]]), "^NO3")
+  # names that need backticks, and function calls
+  datB <- data.frame(`N level` = dat$NO3, field = dat$field, check.names = FALSE)
+  res <- pairwise.adonis2(Y ~ `N level` + field, data = datB, nperm = 9, by = "terms")
+  expect_equal(adj_rows(res[[2]]), "`N level`")
+  res <- pairwise.adonis2(Y ~ factor(NO3num) + field, data = dat, nperm = 9, by = "terms")
+  expect_equal(adj_rows(res[[2]]), "factor(NO3num)")
+})
+
+test_that("unknown arguments give an error, known ones are passed on", {
+  expect_error(pairwise.adonis2(Y ~ NO3, data = dat, p.adjust.method = "holm"), "'p.adjust.method'.*p.adjust.m")
+  expect_error(pairwise.adonis2(Y ~ NO3, data = dat, perm = 9), "'perm'.*nperm")
+  expect_error(pairwise.adonis2(Y ~ NO3, data = dat, nperm = 9, binray = TRUE), "binray")
+  idx <- dat$NO3 %in% c("0", "10")
+  a <- pairwise.adonis2(Y ~ NO3, data = dat, nperm = 9, method = "jaccard", sqrt.dist = TRUE)[["0_vs_10"]]
+  b <- adonis2(Y[idx, ] ~ NO3, data = dat[idx, ], permutations = 9, method = "jaccard", sqrt.dist = TRUE)
+  expect_equal(a$F, b$F)
+  # abbreviated names work as in adonis2, 'binary' goes to vegdist
+  Y0 <- Y; Y0$A[c(1, 4, 9, 12)] <- 0; Y0$B[c(2, 7, 16)] <- 0
+  a <- pairwise.adonis2(Y0 ~ NO3, data = dat, nperm = 9, meth = "jaccard", binary = TRUE)[["0_vs_10"]]
+  b <- adonis2(vegdist(Y0[idx, ], "jaccard", binary = TRUE) ~ NO3, data = dat[idx, ], permutations = 9)
+  expect_equal(a$F, b$F)
 })
 
 test_that("missing values with strata keep the permutation blocks aligned", {

@@ -21,23 +21,26 @@
 #'@param nperm The number of permutations.
 #'
 #'@param p.adjust.m The p-value correction method, one of the methods supported by p.adjust(),
-#' default is 'bonferroni'. The p-value in the first row of the table of each pair (see Details) is
-#' adjusted for the number of pairwise comparisons and added as column \code{Pr(adj)}; the
+#' default is 'bonferroni'. The p-value of the grouping variable in the table of each pair (see Details)
+#' is adjusted for the number of pairwise comparisons and added as column \code{Pr(adj)}; the
 #' significance codes then refer to the adjusted p-values. The unadjusted p-values stay in column
 #' \code{Pr(>F)}. With 'none' no column is added.
 #'
 #'@param ... Any other parameter passed to adonis2, for example \code{by} (see Details) or
-#' \code{na.action}.
+#' \code{na.action}, or to vegdist(), for example \code{binary}. Names that neither function knows
+#' give an error.
 #'
 #'@details Since vegan 2.6-8 the default of adonis2() is \code{by = NULL}, an omnibus test of the whole
 #' model for each pair. To test each term of a model with several terms
 #' (e.g. \code{Y ~ NO3/field}) separately, as adonis2() did before vegan 2.6-8, pass
 #' \code{by = "terms"} (or \code{by = "margin"}), which is forwarded to adonis2().
 #'
-#' The adjusted p-value refers to the first row of each table. This is the test of the grouping
-#' variable when it is the only term of the model, or with \code{by = "terms"}, where the grouping
-#' variable is the first term. With several terms and \code{by = NULL} the first row is the
-#' omnibus test of the whole model for the pair.
+#' The adjusted p-value is given in the row that tests the grouping variable. With several terms and
+#' \code{by = NULL} there is only the omnibus test of the whole model, which is adjusted instead; the
+#' heading of the table then says that the whole model was tested. If the table has no separate test of
+#' the grouping variable, \code{Pr(adj)} is \code{NA} and a warning is given. This happens with
+#' \code{by = "margin"} when the grouping variable is part of an interaction (e.g. \code{Y ~ NO3*field}),
+#' because only the interaction is tested then.
 #'
 #' Observations with missing values in the variables on the RHS are dropped before the pairs are
 #' formed when \code{na.action} (passed to adonis2) allows it, for example \code{na.action = na.omit};
@@ -88,7 +91,7 @@
 #'@importFrom utils combn
 #'@importFrom vegan adonis2 vegdist
 #'@import permute
-#'@importFrom stats as.dist complete.cases model.frame na.fail na.pass p.adjust p.adjust.methods
+#'@importFrom stats as.dist complete.cases model.frame na.fail na.pass p.adjust p.adjust.methods terms
 
 
 pairwise.adonis2 <- function(x, data, strata = NULL, nperm=999, p.adjust.m = 'bonferroni', ... ) {
@@ -103,6 +106,9 @@ pairwise.adonis2 <- function(x, data, strata = NULL, nperm=999, p.adjust.m = 'bo
   if (!is.null(strata) && !(is.character(strata) && length(strata) == 1 && strata %in% names(data)))
     stop("'strata' must be the name of a column of 'data', given as a string")
   p.adjust.m <- match.arg(p.adjust.m, p.adjust.methods)
+  ad.names <- setdiff(names(formals(adonis2)), c('formula', 'data', 'permutations', 'strata', '...'))
+  names(dots) <- match_dots(names(dots), c(ad.names, dist_args('vegdist')),
+                            "'nperm' (number of permutations) or 'p.adjust.m' (p-value correction)")
 
 #describe parent call function
 ststri <- ifelse(is.null(strata),'Null',strata)
@@ -188,6 +194,14 @@ if (length(dotexpr)) {
             choose(length(lev), 2), " comparisons). Use factor(", gname,
             ") in the formula if these are group codes, or put the grouping factor first")
 
+# term of the model that tests the grouping variable (NA if it is only part of
+# interactions) and type of test, to find its row in the tables of adonis2
+  rhs.terms <- terms(fgrp, data = data)
+  tlab <- attr(rhs.terms, 'term.labels')
+  gterm <- tlab[attr(rhs.terms, 'factors')[1, ] > 0 & attr(rhs.terms, 'order') == 1]
+  if (!length(gterm)) gterm <- NA_character_
+  by <- if ('by' %in% names(dots)) dots[['by']] else eval(formals(adonis2)$by)
+
 # create unique pairwise combination of factors
   co <- combn(lev, 2)
 
@@ -200,6 +214,9 @@ if (length(dotexpr)) {
 #add parent call to res
 res[['parent_call']] <- paste0(paste(fostri[2],fostri[1],fostri[3],', strata =',ststri, ', permutations',nperm ),
                                dotstri, ', p.adjust.m = ', p.adjust.m)
+
+# row of each table with the test of the grouping variable
+  grow <- integer(ncol(co))
 
 #start iteration trough pairwise combination of factors
  for(elem in seq_len(ncol(co))){
@@ -233,25 +250,48 @@ res[['parent_call']] <- paste0(paste(fostri[2],fostri[1],fostri[3],', strata =',
 	    perm[['blocks.name']] <- strata
 	}
 	ad <- adonis2(xnew, data = mdat1, permutations = perm, ... )
+# find the row that tests the grouping variable. 'Model' is the test of the whole
+# model, which is the test of the grouping variable only if there are no other terms
+	rows <- rownames(ad)
+	whole <- rows[1] == 'Model' && (is.null(by) || !gterm %in% rows)
+	grow[elem] <- if (whole) 1L
+	              else if (is.character(by) && startsWith('onedf', by[1])) {
+	                if (identical(tlab[1], gterm)) 1L else NA_integer_
+	              } else match(gterm, rows)
 # describe the pair instead of the internal call in the heading
-	attr(ad, 'heading')[2] <- paste('Pairwise comparison', co[1, elem], 'vs', co[2, elem],
-	                                'of', gname, 'in', paste(deparse(x), collapse = ' '))
+	pair <- paste(co[1, elem], 'vs', co[2, elem], 'of', gname)
+	model <- paste(deparse(x), collapse = ' ')
+	attr(ad, 'heading')[2] <-
+	  if (whole && !identical(tlab, gterm))
+	    paste0('Test of the whole model ', model, ' for the pair ', pair,
+	           if (is.null(by) && !is.na(gterm))
+	             paste0('\n(all terms together, use by = "terms" to test ', gname, ' separately)'))
+	  else paste('Pairwise comparison', pair, 'in', model)
 
   res[[nameres[elem+1]]] <- ad
   }
 
-# adjust the p-values of the first row for the number of pairwise comparisons
+# adjust the p-values of the grouping variable for the number of pairwise comparisons
   if (p.adjust.m != 'none') {
-    p <- vapply(res[-1], function(a) a[1, 'Pr(>F)'], numeric(1))
+    p <- vapply(seq_along(grow), function(i)
+      if (is.na(grow[i])) NA_real_ else res[[i + 1]][grow[i], 'Pr(>F)'], numeric(1))
     padj <- p.adjust(p, method = p.adjust.m)
     for (i in seq_along(padj)) {
       a <- res[[i + 1]]
-      a[['Pr(adj)']] <- c(padj[i], rep(NA, nrow(a) - 1))
+      a[['Pr(adj)']] <- ifelse(seq_len(nrow(a)) %in% grow[i], padj[i], NA_real_)
       attr(a, 'heading') <- c(attr(a, 'heading'),
-                              paste0('Pr(adj): p-value of the first row adjusted for ', length(padj),
-                                     ' pairwise comparisons (', p.adjust.m, ')\n'))
+                              if (is.na(grow[i]))
+                                paste0('Pr(adj): not given, this table has no separate test of ', gname, '\n')
+                              else
+                                paste0("Pr(adj): p-value of row '", rownames(a)[grow[i]], "' adjusted for ",
+                                       length(padj), ' pairwise comparisons (', p.adjust.m, ')\n'))
       res[[i + 1]] <- a
     }
+    if (anyNA(grow))
+      warning("there is no separate test of the grouping variable '", gname, "' in ",
+              sum(is.na(grow)), " of the ", length(grow), " tables, so their column 'Pr(adj)' is NA",
+              if (!is.na(gterm) && !(is.character(by) && startsWith('terms', by[1])))
+                ". Use by = \"terms\" to test each term of the model")
   }
   class(res) <- c("pwadstrata", "list")
   return(res)
