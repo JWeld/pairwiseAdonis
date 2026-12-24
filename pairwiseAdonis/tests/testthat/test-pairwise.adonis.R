@@ -48,6 +48,14 @@ test_that("reduce matches levels exactly, not as a regular expression", {
   expect_error(suppressWarnings(pairwise.adonis(X, f, reduce = "zzz", perm = 19)), "no pairwise comparison")
   # spaces around the pipes are ignored
   expect_equal(pairwise.adonis(X, f, reduce = " ab ", perm = 19)$pairs, c("a vs ab", "ab vs b"))
+  # but not spaces that belong to a level
+  f2 <- sub("^b$", "b ", f)
+  expect_equal(pairwise.adonis(X, f2, reduce = "b ", perm = 19)$pairs, c("a vs b ", "ab vs b "))
+  expect_equal(nrow(pairwise.adonis(X, f2, reduce = "b | a", perm = 19)), 3)
+  # levels that differ only by a space
+  f3 <- sub("^ab$", "b ", f)
+  expect_equal(pairwise.adonis(X, f3, reduce = "b ", perm = 19)$pairs, c("a vs b ", "b  vs b"))
+  expect_equal(pairwise.adonis(X, f3, reduce = "b", perm = 19)$pairs, c("a vs b", "b  vs b"))
 })
 
 test_that("pairs follow the levels of a factor, otherwise the order of appearance", {
@@ -106,8 +114,48 @@ test_that("further arguments go to the distance function or to adonis2", {
                "must be named")
 })
 
+test_that("unknown arguments give an error", {
+  X <- iris[, 1:4]
+  f <- iris$Species
+  expect_error(pairwise.adonis(X, f, p.adjust.method = "holm"), "'p.adjust.method'.*'p.adjust.m'")
+  expect_error(pairwise.adonis(X, f, nperm = 9), "'nperm'.*'perm'")
+  expect_error(pairwise.adonis(X, f, method = "euclidean"), "'method'.*'sim.method'")
+  expect_error(pairwise.adonis(X, f, binray = TRUE, by = "terms"), "'binray', 'by'")
+  # also with a distance matrix, where arguments of the distance function are ignored
+  expect_error(pairwise.adonis(vegdist(X), f, binray = TRUE), "binray")
+  expect_equal(nrow(pairwise.adonis(vegdist(X), f, binary = TRUE, perm = 9)), 3)
+  # arguments of the other distance function
+  expect_error(pairwise.adonis(X, f, stand = TRUE), "stand")
+  expect_error(pairwise.adonis(X, f, sim.function = "daisy", sim.method = "euclidean", binary = TRUE), "binary")
+  # abbreviated names, also for adonis2
+  a <- pairwise.adonis(X, f, sqrt = TRUE, perm = 9)
+  b <- pairwise.adonis(X, f, sqrt.dist = TRUE, perm = 9)
+  expect_equal(a$F.Model, b$F.Model)
+  # arguments that vegdist() and daisy() accept
+  a <- pairwise.adonis(X, f, sim.method = "gower", range.global = rbind(rep(0, 4), rep(10, 4)), perm = 9)
+  expect_equal(nrow(a), 3)
+  expect_equal(nrow(pairwise.adonis(X, f, sim.method = "aitchison", pseudocount = 1, perm = 9)), 3)
+  a <- pairwise.adonis(X, f, sim.function = "daisy", sim.method = "euclidean", stand = TRUE, perm = 9)
+  expect_equal(nrow(a), 3)
+})
+
+test_that("a single numeric variable is accepted as x", {
+  idx <- iris$Species %in% c("setosa", "versicolor")
+  set.seed(5)
+  res <- pairwise.adonis(iris$Sepal.Length, iris$Species, sim.method = "euclidean", perm = 49)
+  set.seed(5)
+  ad <- adonis2(vegdist(iris[idx, "Sepal.Length", drop = FALSE], "euclidean") ~ Species,
+                data = iris[idx, ], permutations = 49)
+  expect_equal(nrow(res), 3)
+  expect_equal(res$F.Model[1], ad$F[1])
+  expect_equal(res$p.value[1], ad$`Pr(>F)`[1])
+})
+
 test_that("input checks give informative errors", {
   expect_error(pairwise.adonis(iris[, 1:4], iris$Species[1:100]), "one entry per row")
+  expect_error(pairwise.adonis(as.list(iris[, 1:4]), iris$Species), "community matrix")
+  expect_error(pairwise.adonis(iris[, 1:4], iris$Species, perm = "999"), "number of permutations")
+  expect_error(pairwise.adonis(iris[, 1:4], iris$Species, perm = c(99, 999)), "number of permutations")
   expect_error(pairwise.adonis(iris[1:50, 1:4], iris$Species[1:50]), "at least two levels")
   f <- iris$Species; f[1] <- NA
   expect_error(pairwise.adonis(iris[, 1:4], f), "missing values")

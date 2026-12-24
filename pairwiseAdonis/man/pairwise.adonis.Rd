@@ -17,7 +17,8 @@ pairwise.adonis(
 }
 \arguments{
 \item{x}{Data frame or matrix (the community table), or "dist" object (user-supplied distance matrix).
-A symmetric square matrix is also treated as a distance matrix, as in adonis2().}
+A symmetric square matrix is also treated as a distance matrix, as in adonis2(). A single numeric
+variable (a vector) is treated as a one-column matrix.}
 
 \item{factors}{Vector (a column or vector with the levels to be compared pairwise).
 Must have one entry per row (observation) of x. If it is a factor, the pairs follow the order
@@ -33,9 +34,9 @@ one of 'euclidean', 'manhattan' or 'gower'. Ignored if x is a distance matrix.}
 default is 'bonferroni'.}
 
 \item{reduce}{String. Restrict comparison to pairs including these factor levels. If more than one level,
-separate by pipes like  reduce = 'setosa|versicolor'. Levels are matched exactly (spaces around the
-pipes are ignored). Only the retained comparisons are computed, and the p-value adjustment is
-applied to these comparisons only.}
+separate by pipes like  reduce = 'setosa|versicolor'. Levels are matched exactly; spaces around the
+pipes are ignored, unless they belong to the name of a level. Only the retained comparisons are
+computed, and the p-value adjustment is applied to these comparisons only.}
 
 \item{perm}{The number of permutations, or a permutation design from permute::how().
 Blocks defined in the design (setBlocks) are reduced to the observations of each pair.
@@ -46,7 +47,7 @@ because each pair uses a different subset of the observations.}
 \item{...}{Further named arguments. \code{sqrt.dist}, \code{add} and \code{parallel} are passed
 to adonis2(), all others to the distance function (vegdist() or daisy()), for example
 \code{binary = TRUE} for presence/absence indices with vegdist(). Arguments for the distance
-function are ignored if x is a distance matrix.}
+function are ignored if x is a distance matrix. Names that neither function knows give an error.}
 }
 \value{
 Table (data frame of class "pwadonis") with the pairwise factors, Df, SumsOfSqs, F-values, R^2,
@@ -64,7 +65,7 @@ pairwise.adonis(iris[,1:4],iris$Species)
 
 #similarity euclidean from vegdist and holm correction
 pairwise.adonis(x=iris[,1:4],factors=iris$Species,sim.function='vegdist',
-sim.method='euclidian',p.adjust.m='holm')
+sim.method='euclidean',p.adjust.m='holm')
 
 #identical example using a distance matrix as an input
 dist_matrix=vegdist(iris[,1:4],method="euclidean")
